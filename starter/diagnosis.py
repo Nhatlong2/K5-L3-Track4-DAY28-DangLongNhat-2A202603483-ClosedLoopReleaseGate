@@ -14,7 +14,9 @@ def rule_of_three_upper_bound(n_runs: int, alpha: float = 0.05) -> float:
     """
     if n_runs <= 0:
         raise ValueError("n_runs phải nguyên dương")
-    return 0.0
+    if not 0.0 < alpha < 1.0:
+        raise ValueError("alpha phải nằm giữa 0 và 1")
+    return -math.expm1(math.log(alpha) / n_runs)
 
 
 def wilson_interval(k_success: int, n_total: int, z: float = 1.96) -> tuple[float, float]:
@@ -26,7 +28,14 @@ def wilson_interval(k_success: int, n_total: int, z: float = 1.96) -> tuple[floa
         half = (z / denom) * sqrt(p_hat * (1 - p_hat) / N + z^2 / (4 N^2))
     Trả về `(max(0.0, center - half), min(1.0, center + half))`. Ném `ValueError` nếu `n_total <= 0` hoặc `k_success` ngoài `[0, n_total]`.
     """
-    raise NotImplementedError("TODO CP4: wilson_interval")
+    if n_total <= 0 or not 0 <= k_success <= n_total:
+        raise ValueError("Cần 0 ≤ số lượt đạt ≤ tổng số lượt, với tổng số lượt dương")
+    proportion = k_success / n_total
+    z_squared = z * z
+    denom = 1 + z_squared / n_total
+    center = (proportion + z_squared / (2 * n_total)) / denom
+    half = z / denom * math.sqrt(proportion * (1 - proportion) / n_total + z_squared / (4 * n_total**2))
+    return max(0.0, center - half), min(1.0, center + half)
 
 
 def paired_rollout_diff(v1_pass: np.ndarray, v2_pass: np.ndarray) -> dict:
@@ -41,7 +50,23 @@ def paired_rollout_diff(v1_pass: np.ndarray, v2_pass: np.ndarray) -> dict:
         - "discordant_pairs" : `v1_only + v2_only` (những cặp cần mở log ra xem)
         - "net_gain_rate"    : `(v2_only - v1_only) / N`
     """
-    raise NotImplementedError("TODO CP4: paired_rollout_diff")
+    v1 = np.asarray(v1_pass, dtype=bool)
+    v2 = np.asarray(v2_pass, dtype=bool)
+    if v1.shape != v2.shape:
+        raise ValueError("Kết quả v1 và v2 phải ghép theo cùng kịch bản")
+    n_pairs = v1.size
+    both_pass = int(np.count_nonzero(v1 & v2))
+    v1_only = int(np.count_nonzero(v1 & ~v2))
+    v2_only = int(np.count_nonzero(~v1 & v2))
+    return {
+        "n_pairs": n_pairs,
+        "both_pass": both_pass,
+        "v1_only": v1_only,
+        "v2_only": v2_only,
+        "both_fail": n_pairs - both_pass - v1_only - v2_only,
+        "discordant_pairs": v1_only + v2_only,
+        "net_gain_rate": (v2_only - v1_only) / n_pairs if n_pairs else 0.0,
+    }
 
 
 def oracle_bottleneck_attribution(base_rate: float, oracle_rates: dict[str, float]) -> dict:
@@ -56,7 +81,13 @@ def oracle_bottleneck_attribution(base_rate: float, oracle_rates: dict[str, floa
         - "top_bottleneck" : tên khối có mức tăng lớn nhất (nếu bằng nhau trong 1e-12 thì ưu tiên theo thứ tự chữ cái).
         - "top_gain"       : mức tăng của `top_bottleneck`.
     """
-    raise NotImplementedError("TODO CP4: oracle_bottleneck_attribution")
+    gains = {name: float(rate - base_rate) for name, rate in oracle_rates.items()}
+    gains = dict(sorted(gains.items(), key=lambda item: (-item[1], item[0])))
+    if not gains:
+        return {"gains": {}, "top_bottleneck": None, "top_gain": 0.0}
+    best_gain = max(gains.values())
+    winner = min(name for name, gain in gains.items() if best_gain - gain <= 1e-12)
+    return {"gains": gains, "top_bottleneck": winner, "top_gain": gains[winner]}
 
 
 def scene_cluster_bootstrap_ci(
@@ -76,4 +107,17 @@ def scene_cluster_bootstrap_ci(
            `ep_success` của các cụm được chọn và tính tỷ lệ thành công trung bình của lượt bootstrap đó.
         3. Trả về `(low, high)` là phân vị `100 * (alpha / 2)` và `100 * (1 - alpha / 2)` của `n_boot` tỷ lệ này.
     """
-    raise NotImplementedError("TODO CP4: scene_cluster_bootstrap_ci")
+    outcomes = np.asarray(ep_success, dtype=float).reshape(-1)
+    ids = np.asarray(cluster_ids).reshape(-1)
+    if outcomes.size == 0 or outcomes.size != ids.size:
+        raise ValueError("Cần một mã cụm cho mỗi lượt chạy và ít nhất một lượt chạy")
+    if n_boot <= 0 or not 0.0 < alpha < 1.0:
+        raise ValueError("Số lần bootstrap phải dương và alpha phải nằm giữa 0 và 1")
+    _, groups = np.unique(ids, return_inverse=True)
+    counts = np.bincount(groups)
+    successes = np.bincount(groups, weights=outcomes)
+    rng = np.random.default_rng(seed)
+    selected = rng.choice(counts.size, size=(n_boot, counts.size), replace=True)
+    rates = successes[selected].sum(axis=1) / counts[selected].sum(axis=1)
+    lower, upper = np.quantile(rates, (alpha / 2, 1 - alpha / 2))
+    return float(lower), float(upper)
