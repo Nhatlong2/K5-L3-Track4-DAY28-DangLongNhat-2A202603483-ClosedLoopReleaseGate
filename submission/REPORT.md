@@ -4,11 +4,7 @@
 - **Họ và tên:** Đặng Long Nhật
 - **Lớp (L3/L4):** L3
 
-Đây là bản tham khảo do Codex thực hiện trên trình mô phỏng của lab.
-
 ## 1. Dự đoán
-
-Codex ghi năm dự đoán dưới đây trước khi chạy `python run.py all` trên gói dữ liệu của MSHV.
 
 | # | Câu hỏi | Dự đoán |
 |---|---|---|
